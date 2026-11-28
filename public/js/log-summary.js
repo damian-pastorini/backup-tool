@@ -5,7 +5,12 @@ class LogSummary
     {
         this.dom = props.dom;
         this.formatter = props.formatter;
-        this.wslLogTitles = {'wsl-export': 'WSL export', 'wsl-import': 'WSL import', 'docker-import': 'Docker import'};
+        this.wslLogTitles = {
+            'wsl-export': 'WSL export',
+            'wsl-import': 'WSL import',
+            'docker-import': 'Docker import',
+            'mysql-export': 'MySQL export'
+        };
     }
 
     isScopedRun(log)
@@ -29,7 +34,8 @@ class LogSummary
             pills.push(log.dryRun ? this.dom.pill('Dry run', 'muted') : this.dom.pill('Sync', 'ok'));
         }
         if(this.isWslLog(log)){
-            pills.push(this.dom.pill(this.wslLogTitles[log.type]+(log.distro ? ': '+log.distro : ''), 'running'));
+            let subject = log.distro || log.database;
+            pills.push(this.dom.pill(this.wslLogTitles[log.type]+(subject ? ': '+subject : ''), 'running'));
         }
         if(log.allowRemove){
             pills.push(' ', this.dom.pill('remove', 'warn'));
