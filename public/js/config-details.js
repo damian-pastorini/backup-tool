@@ -48,7 +48,13 @@ class ConfigDetails
         if(0 < config.mappings.length){
             let lines = [];
             for(let mapping of config.mappings){
-                let source = 'wsl' === mapping.type ? 'WSL export of '+mapping.distro+' ('+(mapping.format || 'tar')+')' : mapping.from;
+                let source = mapping.from;
+                if('wsl' === mapping.type){
+                    source = 'WSL export of '+mapping.distro+' ('+(mapping.format || 'tar')+')';
+                }
+                if('mysql' === mapping.type){
+                    source = 'MySQL export, connection in environments/'+mapping.environment+', rotate '+mapping.rotate;
+                }
                 lines.push(source+'\n  -> '+(mapping.to || []).join('\n  -> '));
             }
             children.push(this.dom.h('details', {open: config.mappings.length < 50}, [
