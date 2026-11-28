@@ -161,7 +161,10 @@ class StatusCards
                 disabledCount += 1;
                 continue;
             }
-            if(!mapping.fromExists){
+            if('wsl' === mapping.type && mapping.distroChecked && !mapping.distroExists){
+                missing.push('WSL distro: '+mapping.distro);
+            }
+            if('wsl' !== mapping.type && !mapping.fromExists){
                 missing.push('Source: '+mapping.from);
             }
             for(let destination of mapping.to){
