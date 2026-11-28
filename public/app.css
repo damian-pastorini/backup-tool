@@ -756,3 +756,24 @@ details > pre {
         font-size: 16px;
     }
 }
+
+.danger-alert {
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: 8px;
+    color: var(--danger);
+    background: var(--danger-bg);
+    font-weight: 600;
+}
+
+.confirm-dialog {
+    width: min(560px, calc(100vw - 32px));
+}
+
+.confirm-dialog p {
+    margin: 0;
+}
+
+.docker-session code {
+    word-break: break-all;
+}
