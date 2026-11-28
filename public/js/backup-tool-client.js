@@ -18,6 +18,7 @@ class BackupToolClient
         this.panelDialog = new PanelDialog({dom: this.dom});
         this.cronBuilder = new CronBuilder({dom: this.dom, api: this.api, cronPreview: this.cronPreview});
         this.folderPicker = new FolderPicker({dom: this.dom, api: this.api});
+        this.confirmModal = new ConfirmModal({dom: this.dom});
         let callbacks = this.createCallbacks();
         this.createDetailViews(callbacks);
         this.createPanelViews(callbacks);
@@ -132,6 +133,19 @@ class BackupToolClient
             cronPreview: this.cronPreview,
             cronBuilder: this.cronBuilder,
             folderPicker: this.folderPicker,
+            confirmModal: this.confirmModal,
+            refresh: callbacks.refresh
+        });
+        this.wslMappingRow = new WslMappingRow({
+            dom: this.dom,
+            api: this.api,
+            formatter: this.formatter,
+            panelStatus: this.panelStatus,
+            messages: this.messages,
+            confirmModal: this.confirmModal,
+            panelDialog: this.panelDialog,
+            folderPicker: this.folderPicker,
+            startJob: callbacks.startJob,
             refresh: callbacks.refresh
         });
         this.mappingsList = new MappingsList({
@@ -141,6 +155,8 @@ class BackupToolClient
             panelStatus: this.panelStatus,
             messages: this.messages,
             confirmation: this.confirmation,
+            confirmModal: this.confirmModal,
+            wslMappingRow: this.wslMappingRow,
             startJob: callbacks.startJob,
             openMappingEditor: (index) => {
                 this.mappingEditor.openMappingEditor(index);
@@ -161,6 +177,7 @@ class BackupToolClient
         this.settingsForm.setup();
         this.folderPicker.setup();
         this.cronBuilder.setup();
+        this.confirmModal.setup();
         document.addEventListener('visibilitychange', () => {
             if('visible' === document.visibilityState){
                 this.refresh();
