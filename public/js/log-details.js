@@ -24,7 +24,9 @@ class LogDetails
         if(log.config){
             chips.push(this.dom.pill('config: '+log.config, 'muted'));
         }
-        chips.push(this.dom.pill(log.withHash ? 'hash on' : 'hash off', 'muted'));
+        if(!this.logSummary.isWslLog(log)){
+            chips.push(this.dom.pill(log.withHash ? 'hash on' : 'hash off', 'muted'));
+        }
         if(null !== log.modifiedTimeThresholdMs){
             chips.push(this.dom.pill('time tolerance '+(log.modifiedTimeThresholdMs/1000)+' s', 'muted'));
         }
@@ -32,7 +34,7 @@ class LogDetails
             this.dom.h('div', {class: 'chips'}, chips),
             this.dom.h('div', {text: this.logSummary.describeLogResult(log)})
         ];
-        let openSections = ['UPDATED FILES', 'REMOVED FILES', 'ERRORS', 'HASH ERRORS', 'FOLDERS WITH CHANGES'];
+        let openSections = ['UPDATED FILES', 'REMOVED FILES', 'ERRORS', 'HASH ERRORS', 'FOLDERS WITH CHANGES', 'STEPS'];
         for(let section of log.sections){
             let lines = section.lines.slice();
             if(0 < section.truncated){
