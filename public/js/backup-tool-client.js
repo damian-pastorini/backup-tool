@@ -148,6 +148,12 @@ class BackupToolClient
             startJob: callbacks.startJob,
             refresh: callbacks.refresh
         });
+        this.mysqlMappingRow = new MysqlMappingRow({
+            dom: this.dom,
+            formatter: this.formatter,
+            confirmation: this.confirmation,
+            startJob: callbacks.startJob
+        });
         this.mappingsList = new MappingsList({
             dom: this.dom,
             api: this.api,
@@ -157,6 +163,7 @@ class BackupToolClient
             confirmation: this.confirmation,
             confirmModal: this.confirmModal,
             wslMappingRow: this.wslMappingRow,
+            mysqlMappingRow: this.mysqlMappingRow,
             startJob: callbacks.startJob,
             openMappingEditor: (index) => {
                 this.mappingEditor.openMappingEditor(index);
