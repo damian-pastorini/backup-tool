@@ -11,6 +11,7 @@ class MappingEditor
         this.cronPreview = props.cronPreview;
         this.cronBuilder = props.cronBuilder;
         this.folderPicker = props.folderPicker;
+        this.confirmModal = props.confirmModal;
         this.refresh = props.refresh;
         this.newMappingDefaults = {
             from: '',
@@ -37,7 +38,11 @@ class MappingEditor
     openMappingEditor(index)
     {
         let isNew = 0 > index;
-        let mapping = isNew ? this.newMappingDefaults : this.panelStatus.data.mappings[index];
+        let editing = isNew ? this.newMappingDefaults : this.panelStatus.data.mappings[index];
+        let isWsl = 'wsl' === editing.type;
+        // the fields of the other type start with the defaults, so the type can be switched while editing:
+        let mapping = isWsl ? this.newMappingDefaults : Object.assign({}, this.newMappingDefaults, editing);
+        let wslMapping = isWsl ? editing : {distro: '', to: [{path: ''}], format: 'tar'};
         let destinationsList = this.dom.h('div', {});
         for(let destination of mapping.to){
             destinationsList.append(this.buildPathRow(destination.path, true));
@@ -45,7 +50,44 @@ class MappingEditor
         let fromRow = this.buildPathRow(mapping.from, false);
         fromRow.querySelector('input').id = 'mapping-from';
         let errorBox = this.dom.h('div', {class: 'danger-text form-error', hidden: true});
+        let wslFields = this.buildWslFields(wslMapping);
+        let folderFields = this.dom.h('div', {class: 'dialog-body-inner'});
+        let scheduleLabel = this.dom.h('span', {});
+        let typeSelect = this.dom.h('select', {id: 'mapping-type', onchange: () => {
+            this.showTypeFields(typeSelect.value, folderFields, wslFields, scheduleLabel);
+        }}, [
+            this.dom.h('option', {value: 'folders', text: 'Folders Sync', selected: !isWsl}),
+            this.dom.h('option', {value: 'wsl', text: 'WSL import/export', selected: isWsl})
+        ]);
+        let wasScheduled = !isNew && !!(editing.schedule && editing.schedule.enabled) && isWsl;
         let form = this.dom.h('div', {class: 'dialog-body-inner'}, [
+            this.dom.h('label', {class: 'field', for: 'mapping-type'}, [
+                this.dom.h('span', {text: 'Mapping type'}),
+                typeSelect
+            ]),
+            folderFields,
+            wslFields,
+            this.dom.h('label', {class: 'check'}, [
+                this.dom.h('input', {type: 'checkbox', id: 'mapping-enabled', checked: false !== editing.enabled}),
+                'Enabled (disabled mappings are skipped by full inspections, syncs and schedules)'
+            ]),
+            this.buildScheduleFields(editing.schedule || {enabled: false, cron: ''}, scheduleLabel),
+            errorBox,
+            this.dom.h('div', {class: 'buttons'}, [
+                this.dom.h('button', {
+                    type: 'button',
+                    class: 'primary',
+                    text: isNew ? 'Add mapping' : 'Save changes',
+                    onclick: () => {
+                        this.saveMapping(index, isNew ? '' : editing.id, destinationsList, errorBox, wasScheduled);
+                    }
+                }),
+                this.dom.h('button', {type: 'button', class: 'ghost', text: 'Cancel', onclick: () => {
+                    this.dom.byId('dialog').close();
+                }})
+            ])
+        ]);
+        folderFields.append(
             this.dom.h('label', {class: 'field', for: 'mapping-from'}, this.dom.h('span', {text: 'Source folder'})),
             fromRow,
             this.dom.h('div', {class: 'field'}, [
@@ -62,10 +104,6 @@ class MappingEditor
             ]),
             this.buildFilterFields(mapping),
             this.dom.h('label', {class: 'check'}, [
-                this.dom.h('input', {type: 'checkbox', id: 'mapping-enabled', checked: false !== mapping.enabled}),
-                'Enabled (disabled mappings are skipped by full inspections, syncs and schedules)'
-            ]),
-            this.dom.h('label', {class: 'check'}, [
                 this.dom.h('input', {
                     type: 'checkbox',
                     id: 'mapping-allow-remove',
@@ -74,7 +112,6 @@ class MappingEditor
                 'Allow remove: delete the files of the destinations whose source file was deleted'
                 +' (the inspection lists them first, the sync removes only those)'
             ]),
-            this.buildScheduleFields(mapping.schedule || {enabled: false, cron: ''}),
             this.dom.h('label', {class: 'check'}, [
                 this.dom.h('input', {type: 'checkbox', id: 'mapping-hidden', checked: mapping.excludeHidden}),
                 'Skip hidden files and folders (names starting with ".")'
@@ -82,27 +119,83 @@ class MappingEditor
             this.dom.h('label', {class: 'check'}, [
                 this.dom.h('input', {type: 'checkbox', id: 'mapping-system', checked: mapping.excludeSystem}),
                 'Skip Windows system files (System Volume Information, $RECYCLE.BIN, desktop.ini, Thumbs.db)'
-            ]),
-            errorBox,
-            this.dom.h('div', {class: 'buttons'}, [
-                this.dom.h('button', {
-                    type: 'button',
-                    class: 'primary',
-                    text: isNew ? 'Add mapping' : 'Save changes',
-                    onclick: () => {
-                        this.saveMapping(index, isNew ? '' : mapping.from, destinationsList, errorBox);
-                    }
-                }),
-                this.dom.h('button', {type: 'button', class: 'ghost', text: 'Cancel', onclick: () => {
-                    this.dom.byId('dialog').close();
-                }})
             ])
-        ]);
+        );
+        this.showTypeFields(typeSelect.value, folderFields, wslFields, scheduleLabel);
         this.dom.byId('dialog').dataset.mode = 'form';
         this.panelDialog.openDialog(isNew ? 'Add mapping' : 'Edit mapping', [form]);
         this.dom.byId('dialog').addEventListener('close', () => {
             delete this.dom.byId('dialog').dataset.mode;
         }, {once: true});
+    }
+
+    showTypeFields(type, folderFields, wslFields, scheduleLabel)
+    {
+        let isWsl = 'wsl' === type;
+        folderFields.hidden = isWsl;
+        wslFields.hidden = !isWsl;
+        scheduleLabel.textContent = isWsl
+            ? 'Scheduled: the scheduler exports this distro (it is shut down for the export, then started again if it was running)'
+            : 'Scheduled: the scheduler inspects this mapping and syncs it when something changed';
+    }
+
+    buildWslFields(wslMapping)
+    {
+        let distroSelect = this.dom.h('select', {id: 'mapping-distro'}, [
+            this.dom.h('option', {value: wslMapping.distro, text: '' === wslMapping.distro ? 'Loading the distros...' : wslMapping.distro})
+        ]);
+        this.loadDistros(distroSelect, wslMapping.distro);
+        let destinationRow = this.buildPathRow(wslMapping.to[0] ? wslMapping.to[0].path : '', false);
+        destinationRow.querySelector('input').id = 'mapping-wsl-to';
+        return this.dom.h('div', {class: 'dialog-body-inner'}, [
+            this.dom.h('label', {class: 'field', for: 'mapping-distro'}, [
+                this.dom.h('span', {text: 'WSL distro to export'}),
+                distroSelect
+            ]),
+            this.dom.h('label', {class: 'field', for: 'mapping-wsl-to'}, this.dom.h('span', {
+                text: 'Destination folder (the export is saved there as <distro>.tar, replacing the previous one; an external disk works too)'
+            })),
+            destinationRow,
+            this.dom.h('label', {class: 'field', for: 'mapping-format'}, [
+                this.dom.h('span', {text: 'Export format'}),
+                this.dom.h('select', {id: 'mapping-format'}, [
+                    this.dom.h('option', {value: 'tar', text: 'tar (faster)', selected: 'tar.gz' !== wslMapping.format}),
+                    this.dom.h('option', {value: 'tar.gz', text: 'tar.gz (smaller, slower)', selected: 'tar.gz' === wslMapping.format})
+                ])
+            ])
+        ]);
+    }
+
+    async loadDistros(select, current)
+    {
+        let result;
+        try{
+            result = await this.api.request('/api/wsl/distros');
+        }catch(error){
+            select.replaceChildren(this.dom.h('option', {value: current, text: 'Could not list the distros: '+error.message}));
+            return;
+        }
+        let options = [];
+        if(!result.supported){
+            options.push(this.dom.h('option', {value: '', text: 'WSL is only available on Windows'}));
+        }
+        if(result.supported && 0 === result.distros.length){
+            options.push(this.dom.h('option', {value: '', text: 'No WSL distros installed'}));
+        }
+        let names = result.distros.map((distro) => {
+            return distro.name;
+        });
+        if('' !== current && -1 === names.indexOf(current)){
+            options.push(this.dom.h('option', {value: current, text: current+' (not installed now)', selected: true}));
+        }
+        for(let distro of result.distros){
+            options.push(this.dom.h('option', {
+                value: distro.name,
+                text: distro.name+' ('+(distro.running ? 'running' : 'stopped')+')',
+                selected: distro.name === current
+            }));
+        }
+        select.replaceChildren(...options);
     }
 
     buildFilterFields(mapping)
@@ -136,7 +229,7 @@ class MappingEditor
         ]);
     }
 
-    buildScheduleFields(schedule)
+    buildScheduleFields(schedule, scheduleLabel)
     {
         let preview = this.dom.h('span', {class: 'muted help'});
         let cronInput = this.dom.h('input', {
@@ -160,7 +253,7 @@ class MappingEditor
                     id: 'mapping-schedule-enabled',
                     checked: true === schedule.enabled
                 }),
-                'Scheduled: the scheduler inspects this mapping and syncs it when something changed'
+                scheduleLabel
             ]),
             this.dom.h('div', {class: 'settings-line'}, [
                 cronInput,
@@ -225,8 +318,39 @@ class MappingEditor
         ]);
     }
 
-    async saveMapping(index, expectedFrom, destinationsList, errorBox)
+    async saveMapping(index, expectedFrom, destinationsList, errorBox, wasScheduled)
     {
+        let isWsl = 'wsl' === this.dom.byId('mapping-type').value;
+        let schedule = {
+            enabled: this.dom.byId('mapping-schedule-enabled').checked,
+            cron: this.dom.byId('mapping-schedule-cron').value
+        };
+        if(isWsl && schedule.enabled && !wasScheduled){
+            let distro = this.dom.byId('mapping-distro').value;
+            let isConfirmed = await this.confirmModal.ask({
+                title: 'Schedule the export of '+distro+'?',
+                lines: [
+                    'Scheduled exports run without asking: each one shuts '+distro+' down, exports it and starts it'
+                    +' again (only if it was running). Its open terminals and the programs started by hand in it are closed.'
+                ],
+                dangerLines: ['Each scheduled export overwrites the previous export file.'],
+                yes: 'Schedule it',
+                no: 'Cancel'
+            });
+            if(!isConfirmed){
+                return;
+            }
+        }
+        if(isWsl){
+            return this.sendMapping(index, expectedFrom, {
+                type: 'wsl',
+                distro: this.dom.byId('mapping-distro').value,
+                to: [this.dom.byId('mapping-wsl-to').value],
+                format: this.dom.byId('mapping-format').value,
+                enabled: this.dom.byId('mapping-enabled').checked,
+                schedule: schedule
+            }, errorBox);
+        }
         let destinations = [];
         for(let input of destinationsList.querySelectorAll('input')){
             destinations.push(input.value);
@@ -242,11 +366,13 @@ class MappingEditor
             excludeSystem: this.dom.byId('mapping-system').checked,
             enabled: this.dom.byId('mapping-enabled').checked,
             allowRemove: this.dom.byId('mapping-allow-remove').checked,
-            schedule: {
-                enabled: this.dom.byId('mapping-schedule-enabled').checked,
-                cron: this.dom.byId('mapping-schedule-cron').value
-            }
+            schedule: schedule
         };
+        return this.sendMapping(index, expectedFrom, mapping, errorBox);
+    }
+
+    async sendMapping(index, expectedFrom, mapping, errorBox)
+    {
         let result;
         try{
             if(0 > index){
