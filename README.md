@@ -6,6 +6,8 @@ Every backup works the same way: an **inspection** compares the sources with the
 
 Source files are never modified or deleted. Destination files are only deleted for the mappings with **Allow remove** turned on (off by default), or when you pass `--allow-remove` to a folder sync.
 
+It also backs up **MySQL databases**: a MySQL mapping dumps a database (tables and data, in the HeidiSQL format) to a dated `.sql` file, straight or through an SSH tunnel, and keeps the last few dumps (see [MySQL mappings](#mysql-mappings)).
+
 On Windows it also backs up **WSL distros**: a WSL mapping exports a distro to a `.tar` file, by hand or on a schedule, and can import that export as a new distro or run it in Docker (see [WSL mappings](#wsl-mappings-windows)).
 
 ## Files
@@ -15,6 +17,7 @@ On Windows it also backs up **WSL distros**: a WSL mapping exports a distro to a
 | `index.js`, `lib/`, `public/` | The Backup Tool: the web panel (see [Web panel](#web-panel)) and the scheduler that runs inside the same process (see [Scheduler](#scheduler)). `lib/server/`, `lib/scheduler/` and `lib/config/` hold its code, `public/js/` the panel page's code. |
 | `lib/inspect/`, `lib/sync/`, `lib/scripts/`, `lib/common/` | The code of the two scripts below (built-in Node.js modules only). |
 | `lib/wsl/`, `lib/docker/` | The code of the WSL mappings: the export and import scripts, the Docker import script, and the Docker sessions of the panel. |
+| `lib/mysql/` | The code of the MySQL mappings: the connection (with the optional SSH tunnel), the dump writer and the dump names and rotation. |
 | `scripts/tray.ps1`, `scripts/tray.vbs` | The Windows tray version: runs the Backup Tool without a console window, with a tray icon (see [Tray icon](#tray-icon-windows)). |
 | `scripts/create-shortcut.ps1` | Creates the desktop shortcuts (see [Desktop shortcuts](#desktop-shortcuts-windows)). |
 | `run-inspect-folders.js` | Compares sources with destinations and reports what changed. Copies nothing. Writes sync configs for the changes it finds. |
@@ -22,9 +25,11 @@ On Windows it also backs up **WSL distros**: a WSL mapping exports a distro to a
 | `run-wsl-export.js` | Exports the distro of a WSL mapping (see [WSL mappings](#wsl-mappings-windows)). |
 | `run-wsl-import.js` | Imports the export of a WSL mapping as a new distro. |
 | `run-docker-import.js` | Loads the export of a WSL mapping into a Docker image, the first step of **Run in Docker**. |
+| `run-mysql-export.js` | Dumps the database of a MySQL mapping (see [MySQL mappings](#mysql-mappings)). |
 | `inspect.config.dist.js` | Example settings and mappings config, to copy as `configurations/inspect.config.js`. |
 | `configurations/` | All your configuration (see below). Ignored by this repository; keep it in its own private repository if you want its history. |
-| `logs/` | One `inspect-folders-*.log`, `sync-*.log`, `wsl-export-*.log`, `wsl-import-*.log` or `docker-import-*.log` per run, the scheduler's daily logs and its state. Local only, not committed. |
+| `environments/` | The connection data of the MySQL mappings, passwords included, one JSON file per mapping. Ignored by this repository and kept out of `configurations/`, so the passwords are never committed anywhere. |
+| `logs/` | One `inspect-folders-*.log`, `sync-*.log`, `wsl-export-*.log`, `wsl-import-*.log`, `docker-import-*.log` or `mysql-export-*.log` per run, the scheduler's daily logs and its state. Local only, not committed. |
 
 `configurations/` holds:
 
@@ -40,7 +45,7 @@ Only the application is committed here. `configurations/` and `logs/` are listed
 ## Requirements
 
 - **Windows 10 or 11** for the tray icon and the desktop shortcuts. The Backup Tool itself (`node .`), the scripts and the web panel run anywhere Node.js does.
-- **Node.js 22.12 or newer**, which includes npm. One of the web panel's dependencies (`sanitize-html`) needs it. Check with `node --version`.
+- **Node.js 22.12 or newer**, which includes npm. One of the web panel's dependencies (`sanitize-html`) needs it. The MySQL mappings use the `mysql2` and `ssh2` packages, installed by `npm install`; they don't need `mysqldump` or any MySQL client installed. Check with `node --version`.
 - **Git**, to download and update the app. Without it, download the ZIP from GitHub instead.
 - Read access to the source folders and write access to the backup destinations.
 - For WSL mappings only: **WSL 2** with a recent `wsl.exe` (it needs `wsl --export --format` and `wsl --manage`; update with `wsl --update`), and, for **Run in Docker**, **Docker Desktop** installed and running. Nothing needs administrator rights.
@@ -149,7 +154,7 @@ Run them again after moving the app's folder. To create them by hand instead, ma
 
 ### Editing mappings
 
-**Add mapping**, **Edit** and **Delete** in the Mappings section change `configurations/inspect.config.js`. The **Mapping type** at the top of the editor is **Folders Sync** (everything in this section) or **WSL import/export** (see [WSL mappings](#wsl-mappings-windows)). A folder mapping has one source folder, one or more destination folders, and the filters described in [Mapping options](#mapping-options) (the size limit is entered in MB).
+**Add mapping**, **Edit** and **Delete** in the Mappings section change `configurations/inspect.config.js`. The **Mapping type** at the top of the editor is **Folders Sync** (everything in this section), **WSL import/export** (see [WSL mappings](#wsl-mappings-windows)) or **MySQL export** (see [MySQL mappings](#mysql-mappings)). A folder mapping has one source folder, one or more destination folders, and the filters described in [Mapping options](#mapping-options) (the size limit is entered in MB).
 
 **Browse...** opens a folder picker. Browsers don't give web pages the full path of a folder you pick, so the panel lists your drives and folders itself. Click through them, or type or paste a path and press **Go**. **Create folder here** makes a new folder, which is handy for a new backup destination: the inspection skips destinations that don't exist yet.
 
@@ -208,7 +213,7 @@ Each job:
 1. runs an **inspection** of its mappings (`run-inspect-folders.js --mapping=...`);
 2. only if the inspection found changes, runs a **sync** of the file list the inspection generated (`run-sync.js --config-files=...`). Nothing is deleted from the destinations, except the copies of deleted files for the mappings with **Allow remove** (see [Editing mappings](#editing-mappings)).
 
-A WSL mapping's job runs its export instead (`run-wsl-export.js --mapping=...`), see [WSL mappings](#wsl-mappings-windows).
+A WSL or MySQL mapping's job runs its export instead (`run-wsl-export.js` or `run-mysql-export.js --mapping=...`), see [WSL mappings](#wsl-mappings-windows) and [MySQL mappings](#mysql-mappings).
 
 Jobs run in parallel; each job's inspection and sync run as their own child processes. A mapping that is still being inspected or synced is never started again by another job, or by the panel, until it finishes: the other job skips it and logs that.
 
@@ -223,7 +228,7 @@ A mapping is only scheduled when the mapping is **Enabled** and its **Scheduled*
 | off | set | in its own job, on its own cron |
 | off | empty | in its own job, on the general cron |
 
-A scheduled WSL mapping always runs in its own job, on its own cron or, when it has none, on the general cron. It's never grouped with the folder mappings in the general job, because an export takes long and shuts a distro down.
+A scheduled WSL or MySQL mapping always runs in its own job, on its own cron or, when it has none, on the general cron. It's never grouped with the folder mappings in the general job, because an export is not an inspection.
 
 Disabled mappings, and mappings whose **Scheduled** checkbox is off, are never scheduled. Problems, like a scheduled mapping with no cron anywhere, show on the panel's Scheduler card and in the scheduler's log.
 
@@ -248,6 +253,37 @@ Runs that were due while the scheduler wasn't running (PC off, scheduler stopped
 - `logs/scheduler-YYYYMMDD.log`: what the scheduler did, one file per day (jobs started, skipped and finished, and their scripts' output).
 - `logs/scheduler-state.json`: the last result of each job, kept across restarts for the panel's Scheduler card.
 - `logs/scheduler.lock`: stops a second Backup Tool process from running the same schedules.
+
+## MySQL mappings
+
+A MySQL mapping dumps a whole database, its tables and their data, to a `.sql` file in the destination folder. Choose **MySQL export** as the **Mapping type** in the mapping editor, then set:
+
+- **Database host**, **Port** (3306 by default), **Database**, **User** and **Password**.
+- **Connect through an SSH tunnel** (optional): **SSH host**, **SSH port** (22 by default), **SSH user**, **SSH key** (the full path of the private key file) and **SSH key password** (when the key has one). The database host and port are then the ones seen from the SSH server, usually `127.0.0.1` and `3306`.
+- **Destination folder**, where the dumps are saved. **Browse...** opens the folder picker.
+- **Rotate** (4 by default): how many previous dumps to keep after each export. 0 keeps none, only the new one.
+- **Enabled** and **Scheduled**, like any mapping.
+
+### Where the connection is saved
+
+The connection data, passwords included, is **not** saved in `configurations/inspect.config.js`. Each MySQL mapping has its own file in `environments/`, like `environments/127_0_0_1-newssh_example_com-reldens.json`, and the mapping only keeps its name (`environment`). `environments/` is ignored by git, so the passwords are never committed, neither with the app nor with the `configurations/` repository.
+
+Saving the mapping in the panel creates or updates its file; deleting the mapping deletes it. The panel never receives the passwords: their fields show "saved, leave empty to keep it", and an empty field keeps the saved password. To copy the mappings to another computer, copy `environments/` too.
+
+### Export
+
+**Export** (a second click confirms) runs `run-mysql-export.js`, which:
+
+1. connects to the database, straight or through the SSH tunnel;
+2. writes the dump in the same format HeidiSQL exports: the `SET` header (UTF-8, time zone `+00:00`, foreign key checks off), then, for every table in name order, its `CREATE TABLE IF NOT EXISTS` and its rows as `INSERT INTO ... VALUES` with one tab-indented row per line, in statements of about 1 MB, and the `SET` footer that restores the session. Text is escaped like MySQL does, binary values are written as `0x...` hex, and generated columns are left out of the inserts because MySQL computes them. Views, triggers and stored procedures are not exported;
+3. writes it to a `.partial` file first, and only renames it to its real name when it's complete:
+
+   `[database host]-[tunnel host]-[database]-[Y-m-d-H-i-s].sql`, for example `192_168_1_10-newssh_dwdeveloper_com-reldens-2026-11-28-14-30-05.sql`
+
+   The tunnel host is only there when the SSH tunnel is used. Every dot (and any other character that isn't a letter, a number, `-` or `_`) becomes an underscore;
+4. **rotates**: it keeps the newest **Rotate** previous dumps of this mapping (the files in the destination folder with the same `[database host]-[tunnel host]-[database]-` name and a date) and deletes the older ones. Other files are never touched.
+
+A failed or stopped export deletes its `.partial` file and never deletes any previous dump. The rows read are only the ones in the database when each table is read, so for a consistent dump of a busy database, run it when nothing writes to it.
 
 ## WSL mappings (Windows)
 
@@ -368,13 +404,17 @@ Exports the distro of that WSL mapping (numbered from 1 in the config order), se
 
 Imports the export of that WSL mapping as a new distro, see [Import](#import).
 
+### `node run-mysql-export.js --mapping=<number>`
+
+Dumps the database of that MySQL mapping, then rotates its previous dumps, see [MySQL mappings](#mysql-mappings). `--triggered-by=<text>` is written in the log header (the scheduler uses it). Exit code 1 when it fails.
+
 ### `node run-docker-import.js --mapping=<number>`
 
 Loads the export of that WSL mapping into the Docker image `backup-tool-wsl-<distro>:session`. From the command line it only creates the image; the panel's **Run in Docker** also starts the container and opens the shell. Remove the image with `docker image rm backup-tool-wsl-<distro>:session`.
 
 ### Stopping
 
-Ctrl+C, **Stop** in the web panel, or closing the console window ends a run. The log is still written, with `Status: INTERRUPTED`. An inspection also writes the configs it has collected up to that point. A stopped export puts the previous export back and starts the distro again if it was running; a stopped import removes the half imported distro; a stopped Docker import removes the image.
+Ctrl+C, **Stop** in the web panel, or closing the console window ends a run. The log is still written, with `Status: INTERRUPTED`. An inspection also writes the configs it has collected up to that point. A stopped export puts the previous export back and starts the distro again if it was running; a stopped import removes the half imported distro; a stopped Docker import removes the image; a stopped MySQL export deletes its incomplete dump and removes no previous one.
 
 ## How files are compared
 
@@ -459,6 +499,39 @@ A WSL mapping has only these fields:
 }
 ```
 
+A MySQL mapping has only these fields; its connection is in its `environments/` file:
+
+```js
+{
+    type: 'mysql',
+    environment: '127_0_0_1-newssh_example_com-reldens.json', // the file in environments/
+    to: ['X:\\backup\\databases'],                   // one folder
+    rotate: 4,                                         // previous dumps kept after each export (0 = none)
+    enabled: true,
+    schedule: {enabled: false, cron: ''}
+}
+```
+
+And its `environments/` file (the panel writes it):
+
+```json
+{
+    "host": "127.0.0.1",
+    "port": 3306,
+    "user": "backup",
+    "password": "...",
+    "database": "reldens",
+    "ssh": {
+        "enabled": true,
+        "host": "newssh.example.com",
+        "port": 22,
+        "user": "me",
+        "keyPath": "C:\\Users\\me\\.ssh\\id_rsa",
+        "keyPassword": "..."
+    }
+}
+```
+
 `to` is an array, and each destination is processed separately. Filters apply in folder mode only. In file mode the list is used as it is, because the inspect step has already filtered it.
 
 ## Logs
@@ -474,6 +547,6 @@ The name of `logs/sync-YYYYMMDD-HHMMSS.log` uses local time. The `Timestamp:` li
 
 The **Last backup** card and the **History** table in the web panel show the latest synced files. Without the panel, open the newest `sync-*.log` whose header says `Dry Run: NO`, and read its `UPDATED FILES` section.
 
-Each WSL export, WSL import and Docker import writes `logs/wsl-export-*.log`, `logs/wsl-import-*.log` or `logs/docker-import-*.log`: a header with the mapping, the distro, the file, the result and the duration (and, for exports, the format, whether the distro was running and restarted, the estimated and exported size and the free space), then the `STEPS` it took, with their times, and its `ERRORS`. The History table shows them with their result.
+Each MySQL export writes `logs/mysql-export-*.log`: a header with the mapping, its environment file, the database, the host, the SSH tunnel, the file, the number of tables and rows, the size, the rotation and how many old dumps it removed, then its `STEPS` and `ERRORS`. Each WSL export, WSL import and Docker import writes `logs/wsl-export-*.log`, `logs/wsl-import-*.log` or `logs/docker-import-*.log`: a header with the mapping, the distro, the file, the result and the duration (and, for exports, the format, whether the distro was running and restarted, the estimated and exported size and the free space), then the `STEPS` it took, with their times, and its `ERRORS`. The History table shows them with their result.
 
-**Old logs are removed by default.** The scheduler removes `sync-*`, `inspect-folders-*`, `wsl-export-*`, `wsl-import-*`, `docker-import-*`, `scheduler-*` and `console-*` logs older than `settings.logs.keepDays` (30 days) when it starts and once a day. Set `settings.logs.removeOldLogs` to `false` (the panel's **Remove old logs** checkbox) to keep every log. Other files in `logs/` are never removed.
+**Old logs are removed by default.** The scheduler removes `sync-*`, `inspect-folders-*`, `wsl-export-*`, `wsl-import-*`, `docker-import-*`, `mysql-export-*`, `scheduler-*` and `console-*` logs older than `settings.logs.keepDays` (30 days) when it starts and once a day. Set `settings.logs.removeOldLogs` to `false` (the panel's **Remove old logs** checkbox) to keep every log. Other files in `logs/` are never removed.
