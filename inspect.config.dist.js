@@ -13,6 +13,8 @@
  * allowRemove: true also deletes, from the destinations, the copies of files deleted from the source (off by default).
  * schedule: when enabled, the scheduler inspects the mapping and syncs it when something changed, with its own cron or,
  * if it's empty, the general one.
+ * type: 'wsl' makes a WSL mapping (Windows only): it exports the distro to <to[0]>\<distro>.tar (or .tar.gz), replacing
+ * the previous export; when scheduled, it exports without asking. See "WSL mappings" in README.md.
  */
 
 module.exports = {
@@ -59,6 +61,17 @@ module.exports = {
             excludeHidden: true,
             excludeSystem: true,
             excludeNames: []
+        },
+        {
+            type: 'wsl',
+            distro: 'Ubuntu-24.04',
+            to: ['X:\\backup-1\\wsl'],
+            format: 'tar',
+            enabled: true,
+            schedule: {
+                enabled: false,
+                cron: '0 4 * * 0'
+            }
         }
     ]
 };
