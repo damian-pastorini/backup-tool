@@ -5,6 +5,7 @@ class LogSummary
     {
         this.dom = props.dom;
         this.formatter = props.formatter;
+        this.wslLogTitles = {'wsl-export': 'WSL export', 'wsl-import': 'WSL import', 'docker-import': 'Docker import'};
     }
 
     isScopedRun(log)
@@ -27,6 +28,9 @@ class LogSummary
         if('sync' === log.type){
             pills.push(log.dryRun ? this.dom.pill('Dry run', 'muted') : this.dom.pill('Sync', 'ok'));
         }
+        if(this.isWslLog(log)){
+            pills.push(this.dom.pill(this.wslLogTitles[log.type]+(log.distro ? ': '+log.distro : ''), 'running'));
+        }
         if(log.allowRemove){
             pills.push(' ', this.dom.pill('remove', 'warn'));
         }
@@ -42,8 +46,16 @@ class LogSummary
         return pills;
     }
 
+    isWslLog(log)
+    {
+        return !!this.wslLogTitles[log.type];
+    }
+
     describeLogResult(log)
     {
+        if(this.isWslLog(log)){
+            return log.result || (log.interrupted ? 'interrupted' : '');
+        }
         if('inspect' === log.type){
             if(0 === log.pendingFiles){
                 return 'No changes';
