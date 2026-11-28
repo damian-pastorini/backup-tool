@@ -164,7 +164,13 @@ class StatusCards
             if('wsl' === mapping.type && mapping.distroChecked && !mapping.distroExists){
                 missing.push('WSL distro: '+mapping.distro);
             }
-            if('wsl' !== mapping.type && !mapping.fromExists){
+            if('mysql' === mapping.type && mapping.environmentError){
+                missing.push('MySQL connection: '+mapping.environmentError);
+            }
+            if('mysql' === mapping.type && mapping.connection && mapping.connection.ssh.enabled && !mapping.connection.ssh.keyExists){
+                missing.push('SSH key: '+mapping.connection.ssh.keyPath);
+            }
+            if(('folders' === mapping.type || !mapping.type) && !mapping.fromExists){
                 missing.push('Source: '+mapping.from);
             }
             for(let destination of mapping.to){
