@@ -10,5 +10,8 @@ inspect.config.js
 sync.config.js
 sync-config-files.js
 
+# The connection data of the MySQL mappings, passwords included, one file per mapping:
+environments/
+
 # Generated on every run, and they list personal file names and paths:
 logs/
