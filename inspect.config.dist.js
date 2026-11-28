@@ -15,6 +15,9 @@
  * if it's empty, the general one.
  * type: 'wsl' makes a WSL mapping (Windows only): it exports the distro to <to[0]>\<distro>.tar (or .tar.gz), replacing
  * the previous export; when scheduled, it exports without asking. See "WSL mappings" in README.md.
+ * type: 'mysql' makes a MySQL mapping: it dumps a database to <to[0]> as [host]-[tunnel host]-[database]-[date].sql and
+ * keeps the last "rotate" previous dumps. Its connection, passwords included, is in environments/<environment>, which
+ * the web panel writes; never put passwords here. See "MySQL mappings" in README.md.
  */
 
 module.exports = {
@@ -71,6 +74,17 @@ module.exports = {
             schedule: {
                 enabled: false,
                 cron: '0 4 * * 0'
+            }
+        },
+        {
+            type: 'mysql',
+            environment: '127_0_0_1-reldens.json',
+            to: ['X:\\backup-1\\databases'],
+            rotate: 4,
+            enabled: true,
+            schedule: {
+                enabled: true,
+                cron: '30 2 * * *'
             }
         }
     ]
