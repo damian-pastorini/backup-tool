@@ -3,7 +3,8 @@
 
  Starts the Backup Tool (node index.js: the web panel and the scheduled backups) without a console window and shows a
  tray icon instead. Double-click the icon to open the panel; right-click for Open panel, Open logs folder and Exit.
- Exit stops the Backup Tool cleanly: the running jobs save their logs first. The console output goes to
+ Exit stops the Backup Tool cleanly: the running jobs save their logs first. When Docker sessions of WSL mappings are
+ running, Exit asks first, because closing removes their containers. The console output goes to
  logs\console-YYYYMMDD.log.
 
  If the Backup Tool is already running (started from a terminal with "node ." or by a tray that was closed), the
@@ -142,11 +143,42 @@ function Update-Status
     if($status.job -and $status.job.running){
         $text = 'Backup Tool - running: '+$status.job.label
     }
+    $dockerCount = Get-DockerSessionCount $status
+    if($dockerCount -gt 0){
+        $text = $text+"`nDocker sessions: "+$dockerCount
+    }
     $nextJob = @($status.schedule.jobs) | Where-Object { $_.nextRunAt } | Sort-Object nextRunAt | Select-Object -First 1
     if($nextJob){
         $text = $text+"`nNext: "+([datetime]$nextJob.nextRunAt).ToLocalTime().ToString('ddd dd/MM HH:mm')
     }
     Set-TrayText $text
+}
+
+function Get-DockerSessionCount($status)
+{
+    if($null -eq $status -or $null -eq $status.docker -or $null -eq $status.docker.sessions){
+        return 0
+    }
+    return @($status.docker.sessions).Count
+}
+
+function Confirm-Exit
+{
+    try{
+        $status = Invoke-RestMethod -Uri ($apiUrl+'/status') -TimeoutSec 5
+    }catch{
+        return $true
+    }
+    if((Get-DockerSessionCount $status) -eq 0){
+        return $true
+    }
+    $answer = [System.Windows.Forms.MessageBox]::Show(
+        'There are running docker instances, closing this will kill them.'+"`n`n"+'Close the Backup Tool anyway?',
+        'Backup Tool',
+        [System.Windows.Forms.MessageBoxButtons]::YesNo,
+        [System.Windows.Forms.MessageBoxIcon]::Warning
+    )
+    return $answer -eq [System.Windows.Forms.DialogResult]::Yes
 }
 
 function Stop-BackupTool
@@ -181,7 +213,11 @@ $restartItem.add_Click({
     $restartItem.Visible = $false
     Set-TrayText 'Backup Tool - starting'
 })
-$exitItem.add_Click({ Stop-BackupTool })
+$exitItem.add_Click({
+    if(Confirm-Exit){
+        Stop-BackupTool
+    }
+})
 
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 15000
