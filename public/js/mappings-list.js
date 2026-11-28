@@ -14,6 +14,7 @@ class MappingsList
         this.refresh = props.refresh;
         this.confirmModal = props.confirmModal;
         this.wslMappingRow = props.wslMappingRow;
+        this.mysqlMappingRow = props.mysqlMappingRow;
         this.sharedRenderers = {
             renderHead: (index, mapping, extraPills) => {
                 return this.renderMappingHead(index, mapping, extraPills);
@@ -65,6 +66,9 @@ class MappingsList
     {
         if('wsl' === mapping.type){
             return this.wslMappingRow.render(index, mapping, isRunning, this.sharedRenderers);
+        }
+        if('mysql' === mapping.type){
+            return this.mysqlMappingRow.render(index, mapping, isRunning, this.sharedRenderers);
         }
         let destinations = [];
         for(let destination of mapping.to){
