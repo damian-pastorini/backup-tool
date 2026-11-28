@@ -26,6 +26,18 @@ class MappingEditor
             excludeSystem: true,
             excludeNames: []
         };
+        this.newMysqlDefaults = {
+            to: [{path: ''}],
+            rotate: 4,
+            connection: {
+                host: '127.0.0.1',
+                port: 3306,
+                user: '',
+                database: '',
+                hasPassword: false,
+                ssh: {enabled: false, host: '', port: 22, user: '', keyPath: '', hasKeyPassword: false}
+            }
+        };
     }
 
     setup()
@@ -39,10 +51,13 @@ class MappingEditor
     {
         let isNew = 0 > index;
         let editing = isNew ? this.newMappingDefaults : this.panelStatus.data.mappings[index];
-        let isWsl = 'wsl' === editing.type;
-        // the fields of the other type start with the defaults, so the type can be switched while editing:
-        let mapping = isWsl ? this.newMappingDefaults : Object.assign({}, this.newMappingDefaults, editing);
+        let type = editing.type || 'folders';
+        let isWsl = 'wsl' === type;
+        let isMysql = 'mysql' === type;
+        // the fields of the other types start with the defaults, so the type can be switched while editing:
+        let mapping = 'folders' === type ? Object.assign({}, this.newMappingDefaults, editing) : this.newMappingDefaults;
         let wslMapping = isWsl ? editing : {distro: '', to: [{path: ''}], format: 'tar'};
+        let mysqlMapping = isMysql ? editing : this.newMysqlDefaults;
         let destinationsList = this.dom.h('div', {});
         for(let destination of mapping.to){
             destinationsList.append(this.buildPathRow(destination.path, true));
@@ -50,14 +65,19 @@ class MappingEditor
         let fromRow = this.buildPathRow(mapping.from, false);
         fromRow.querySelector('input').id = 'mapping-from';
         let errorBox = this.dom.h('div', {class: 'danger-text form-error', hidden: true});
-        let wslFields = this.buildWslFields(wslMapping);
         let folderFields = this.dom.h('div', {class: 'dialog-body-inner'});
+        let typeFields = {
+            folders: folderFields,
+            wsl: this.buildWslFields(wslMapping),
+            mysql: this.buildMysqlFields(mysqlMapping)
+        };
         let scheduleLabel = this.dom.h('span', {});
         let typeSelect = this.dom.h('select', {id: 'mapping-type', onchange: () => {
-            this.showTypeFields(typeSelect.value, folderFields, wslFields, scheduleLabel);
+            this.showTypeFields(typeSelect.value, typeFields, scheduleLabel);
         }}, [
-            this.dom.h('option', {value: 'folders', text: 'Folders Sync', selected: !isWsl}),
-            this.dom.h('option', {value: 'wsl', text: 'WSL import/export', selected: isWsl})
+            this.dom.h('option', {value: 'folders', text: 'Folders Sync', selected: 'folders' === type}),
+            this.dom.h('option', {value: 'wsl', text: 'WSL import/export', selected: isWsl}),
+            this.dom.h('option', {value: 'mysql', text: 'MySQL export', selected: isMysql})
         ]);
         let wasScheduled = !isNew && !!(editing.schedule && editing.schedule.enabled) && isWsl;
         let form = this.dom.h('div', {class: 'dialog-body-inner'}, [
@@ -66,7 +86,8 @@ class MappingEditor
                 typeSelect
             ]),
             folderFields,
-            wslFields,
+            typeFields.wsl,
+            typeFields.mysql,
             this.dom.h('label', {class: 'check'}, [
                 this.dom.h('input', {type: 'checkbox', id: 'mapping-enabled', checked: false !== editing.enabled}),
                 'Enabled (disabled mappings are skipped by full inspections, syncs and schedules)'
@@ -121,7 +142,7 @@ class MappingEditor
                 'Skip Windows system files (System Volume Information, $RECYCLE.BIN, desktop.ini, Thumbs.db)'
             ])
         );
-        this.showTypeFields(typeSelect.value, folderFields, wslFields, scheduleLabel);
+        this.showTypeFields(typeSelect.value, typeFields, scheduleLabel);
         this.dom.byId('dialog').dataset.mode = 'form';
         this.panelDialog.openDialog(isNew ? 'Add mapping' : 'Edit mapping', [form]);
         this.dom.byId('dialog').addEventListener('close', () => {
@@ -129,14 +150,72 @@ class MappingEditor
         }, {once: true});
     }
 
-    showTypeFields(type, folderFields, wslFields, scheduleLabel)
+    showTypeFields(type, typeFields, scheduleLabel)
     {
-        let isWsl = 'wsl' === type;
-        folderFields.hidden = isWsl;
-        wslFields.hidden = !isWsl;
-        scheduleLabel.textContent = isWsl
-            ? 'Scheduled: the scheduler exports this distro (it is shut down for the export, then started again if it was running)'
-            : 'Scheduled: the scheduler inspects this mapping and syncs it when something changed';
+        for(let fieldsType of Object.keys(typeFields)){
+            typeFields[fieldsType].hidden = fieldsType !== type;
+        }
+        let labels = {
+            folders: 'Scheduled: the scheduler inspects this mapping and syncs it when something changed',
+            wsl: 'Scheduled: the scheduler exports this distro (it is shut down for the export, then started again if it was running)',
+            mysql: 'Scheduled: the scheduler exports this database (and rotates the previous dumps)'
+        };
+        scheduleLabel.textContent = labels[type];
+    }
+
+    buildMysqlFields(mysqlMapping)
+    {
+        let connection = mysqlMapping.connection;
+        let ssh = connection.ssh;
+        let destinationRow = this.buildPathRow(mysqlMapping.to[0] ? mysqlMapping.to[0].path : '', false);
+        destinationRow.querySelector('input').id = 'mysql-to';
+        let sshFields = this.dom.h('div', {class: 'form-grid', hidden: !ssh.enabled}, [
+            this.buildTextField('mysql-ssh-host', 'SSH host', ssh.host, 'ssh.example.com'),
+            this.buildTextField('mysql-ssh-port', 'SSH port', String(ssh.port || 22), '22', 'number'),
+            this.buildTextField('mysql-ssh-user', 'SSH user', ssh.user, 'user'),
+            this.buildTextField('mysql-ssh-key', 'SSH key (full path)', ssh.keyPath, 'C:\\Users\\me\\.ssh\\id_rsa'),
+            this.buildPasswordField('mysql-ssh-key-password', 'SSH key password', ssh.hasKeyPassword)
+        ]);
+        return this.dom.h('div', {class: 'dialog-body-inner'}, [
+            this.dom.h('div', {class: 'form-grid'}, [
+                this.buildTextField('mysql-host', 'Database host', connection.host, '127.0.0.1'),
+                this.buildTextField('mysql-port', 'Port', String(connection.port || 3306), '3306', 'number'),
+                this.buildTextField('mysql-database', 'Database', connection.database, 'database name'),
+                this.buildTextField('mysql-user', 'User', connection.user, 'user'),
+                this.buildPasswordField('mysql-password', 'Password', connection.hasPassword)
+            ]),
+            this.dom.h('label', {class: 'check'}, [
+                this.dom.h('input', {type: 'checkbox', id: 'mysql-ssh-enabled', checked: ssh.enabled, onchange: (event) => {
+                    sshFields.hidden = !event.currentTarget.checked;
+                }}),
+                'Connect through an SSH tunnel (the database host and port are then the ones seen from the SSH server,'
+                +' usually 127.0.0.1)'
+            ]),
+            sshFields,
+            this.dom.h('label', {class: 'field', for: 'mysql-to'}, this.dom.h('span', {
+                text: 'Destination folder (each export is saved there as [database host]-[tunnel host]-[database]-[date].sql)'
+            })),
+            destinationRow,
+            this.buildTextField('mysql-rotate', 'Rotate: previous dumps to keep after each export (0 = keep none)',
+                String(undefined === mysqlMapping.rotate ? 4 : mysqlMapping.rotate), '4', 'number'),
+            this.dom.h('span', {
+                class: 'muted help',
+                text: 'The connection, passwords included, is saved in environments/, which is not committed.'
+            })
+        ]);
+    }
+
+    buildPasswordField(id, label, hasSaved)
+    {
+        return this.dom.h('label', {class: 'field', for: id}, [
+            this.dom.h('span', {text: label}),
+            this.dom.h('input', {
+                type: 'password',
+                id: id,
+                autocomplete: 'new-password',
+                placeholder: hasSaved ? 'saved, leave empty to keep it' : 'none'
+            })
+        ]);
     }
 
     buildWslFields(wslMapping)
@@ -340,6 +419,30 @@ class MappingEditor
             if(!isConfirmed){
                 return;
             }
+        }
+        if('mysql' === this.dom.byId('mapping-type').value){
+            return this.sendMapping(index, expectedFrom, {
+                type: 'mysql',
+                to: [this.dom.byId('mysql-to').value],
+                rotate: this.dom.byId('mysql-rotate').value,
+                enabled: this.dom.byId('mapping-enabled').checked,
+                schedule: schedule,
+                connection: {
+                    host: this.dom.byId('mysql-host').value,
+                    port: this.dom.byId('mysql-port').value,
+                    database: this.dom.byId('mysql-database').value,
+                    user: this.dom.byId('mysql-user').value,
+                    password: this.dom.byId('mysql-password').value,
+                    ssh: {
+                        enabled: this.dom.byId('mysql-ssh-enabled').checked,
+                        host: this.dom.byId('mysql-ssh-host').value,
+                        port: this.dom.byId('mysql-ssh-port').value,
+                        user: this.dom.byId('mysql-ssh-user').value,
+                        keyPath: this.dom.byId('mysql-ssh-key').value,
+                        keyPassword: this.dom.byId('mysql-ssh-key-password').value
+                    }
+                }
+            }, errorBox);
         }
         if(isWsl){
             return this.sendMapping(index, expectedFrom, {
