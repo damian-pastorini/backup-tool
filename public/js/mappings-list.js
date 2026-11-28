@@ -12,6 +12,25 @@ class MappingsList
         this.startJob = props.startJob;
         this.openMappingEditor = props.openMappingEditor;
         this.refresh = props.refresh;
+        this.confirmModal = props.confirmModal;
+        this.wslMappingRow = props.wslMappingRow;
+        this.sharedRenderers = {
+            renderHead: (index, mapping, extraPills) => {
+                return this.renderMappingHead(index, mapping, extraPills);
+            },
+            renderSchedule: (index, mapping) => {
+                return this.renderMappingSchedule(index, mapping);
+            },
+            renderPath: (path, exists) => {
+                return this.renderPath(path, exists);
+            },
+            renderEditButton: (index) => {
+                return this.renderEditButton(index);
+            },
+            renderDeleteButton: (index, mapping) => {
+                return this.renderDeleteButton(index, mapping);
+            }
+        };
     }
 
     renderMappings()
@@ -26,6 +45,10 @@ class MappingsList
             return;
         }
         let rows = [];
+        let docker = this.panelStatus.data.docker || {};
+        if(docker.message){
+            rows.push(this.dom.h('p', {class: 'warn-text', text: docker.message}));
+        }
         let isRunning = this.panelStatus.isJobRunning();
         for(let index = 0; index < mappings.length; index++){
             rows.push(this.renderMapping(index, mappings[index], isRunning));
@@ -40,22 +63,15 @@ class MappingsList
 
     renderMapping(index, mapping, isRunning)
     {
+        if('wsl' === mapping.type){
+            return this.wslMappingRow.render(index, mapping, isRunning, this.sharedRenderers);
+        }
         let destinations = [];
         for(let destination of mapping.to){
             destinations.push(this.renderPath(destination.path, destination.exists));
         }
         return this.dom.h('div', {class: 'mapping'+(mapping.enabled ? '' : ' is-disabled')}, [
-            this.dom.h('div', {class: 'mapping-head'}, [
-                this.dom.h('span', {class: 'mapping-number', text: '#'+mapping.number}),
-                this.dom.h('label', {class: 'check'}, [
-                    this.dom.h('input', {type: 'checkbox', checked: mapping.enabled, onchange: (event) => {
-                        this.toggleMapping(index, mapping.from, event.currentTarget.checked);
-                    }}),
-                    'Enabled'
-                ]),
-                mapping.enabled
-                    ? ''
-                    : this.dom.pill('disabled: skipped by full inspections, syncs and schedules', 'muted'),
+            this.renderMappingHead(index, mapping, [
                 mapping.allowRemove ? this.dom.pill('allow remove: deletes copies of deleted files', 'warn') : ''
             ]),
             this.renderMappingSchedule(index, mapping),
@@ -65,6 +81,38 @@ class MappingsList
             this.dom.h('div', {class: 'filters muted', text: this.describeFilters(mapping)}),
             this.renderMappingActions(index, mapping, isRunning)
         ]);
+    }
+
+    renderMappingHead(index, mapping, extraPills)
+    {
+        return this.dom.h('div', {class: 'mapping-head'}, [
+            this.dom.h('span', {class: 'mapping-number', text: '#'+mapping.number}),
+            this.dom.h('label', {class: 'check'}, [
+                this.dom.h('input', {type: 'checkbox', checked: mapping.enabled, onchange: (event) => {
+                    this.toggleMapping(index, mapping.id, event.currentTarget.checked);
+                }}),
+                'Enabled'
+            ]),
+            mapping.enabled
+                ? ''
+                : this.dom.pill('disabled: skipped by full inspections, syncs and schedules', 'muted')
+        ].concat(extraPills || []));
+    }
+
+    renderEditButton(index)
+    {
+        return this.dom.h('button', {type: 'button', class: 'small', text: 'Edit', onclick: () => {
+            this.openMappingEditor(index);
+        }});
+    }
+
+    renderDeleteButton(index, mapping)
+    {
+        return this.dom.h('button', {type: 'button', class: 'small', text: 'Delete', onclick: (event) => {
+            this.confirmation.confirmClick(event.currentTarget, 'Confirm', () => {
+                this.deleteMapping(index, mapping.id);
+            });
+        }});
     }
 
     renderMappingActions(index, mapping, isRunning)
@@ -82,24 +130,18 @@ class MappingsList
         };
         return this.dom.h('div', {class: 'mapping-actions'}, [
             this.dom.h('button', Object.assign(runButtonAttributes('Inspect'), {onclick: () => {
-                this.startJob({action: 'inspect', mapping: index, expectedFrom: mapping.from});
+                this.startJob({action: 'inspect', mapping: index, expectedFrom: mapping.id});
             }})),
             this.dom.h('button', Object.assign(runButtonAttributes('Sync', 'primary'), {
                 title: 'Inspects this mapping, then copies the changes it finds',
                 onclick: (event) => {
                     this.confirmation.confirmClick(event.currentTarget, 'Confirm', () => {
-                        this.startJob({action: 'sync', mapping: index, expectedFrom: mapping.from, dryRun: false});
+                        this.startJob({action: 'sync', mapping: index, expectedFrom: mapping.id, dryRun: false});
                     });
                 }
             })),
-            this.dom.h('button', {type: 'button', class: 'small', text: 'Edit', onclick: () => {
-                this.openMappingEditor(index);
-            }}),
-            this.dom.h('button', {type: 'button', class: 'small', text: 'Delete', onclick: (event) => {
-                this.confirmation.confirmClick(event.currentTarget, 'Confirm', () => {
-                    this.deleteMapping(index, mapping.from);
-                });
-            }})
+            this.renderEditButton(index),
+            this.renderDeleteButton(index, mapping)
         ]);
     }
 
@@ -121,13 +163,32 @@ class MappingsList
         }
         return this.dom.h('div', {class: 'mapping-head mapping-schedule'}, [
             this.dom.h('label', {class: 'check'}, [
-                this.dom.h('input', {type: 'checkbox', checked: schedule.enabled, onchange: (event) => {
-                    this.toggleMappingSchedule(index, mapping.from, event.currentTarget.checked);
+                this.dom.h('input', {type: 'checkbox', checked: schedule.enabled, onchange: async (event) => {
+                    let checkbox = event.currentTarget;
+                    if('wsl' === mapping.type && checkbox.checked && !(await this.confirmWslSchedule(mapping.distro))){
+                        checkbox.checked = false;
+                        return;
+                    }
+                    this.toggleMappingSchedule(index, mapping.id, checkbox.checked);
                 }}),
                 'Scheduled'
             ]),
             this.dom.h('span', {class: textClass, text: text})
         ]);
+    }
+
+    confirmWslSchedule(distro)
+    {
+        return this.confirmModal.ask({
+            title: 'Schedule the export of '+distro+'?',
+            lines: [
+                'Scheduled exports run without asking: each one shuts '+distro+' down, exports it and starts it again'
+                +' (only if it was running). Its open terminals and the programs started by hand in it are closed.'
+            ],
+            dangerLines: ['Each scheduled export overwrites the previous export file.'],
+            yes: 'Schedule it',
+            no: 'Cancel'
+        });
     }
 
     async toggleMappingSchedule(index, expectedFrom, enabled)
