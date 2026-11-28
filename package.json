@@ -18,6 +18,8 @@
     "author": "Damian Pastorini <damian.pastorini@gmail.com>",
     "license": "UNLICENSED",
     "dependencies": {
-        "@reldens/server-utils": "^0.62.0"
+        "@reldens/server-utils": "^0.62.0",
+        "mysql2": "^3.24.6",
+        "ssh2": "^1.17.0"
     }
 }
